@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple To-Do List</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Optional: Set a nice default font */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f7f9;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="app" class="w-full max-w-lg bg-white shadow-xl rounded-xl p-6 md:p-8">
+
+        <h1 class="text-3xl font-extrabold text-gray-800 mb-6 text-center">
+            My Simple To-Do List
+        </h1>
+
+        <!-- Input Section -->
+        <div class="flex space-x-3 mb-6">
+            <input type="text" id="newTaskInput" placeholder="Add a new task..."
+                   class="flex-grow p-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-gray-700">
+            <button id="addTaskButton"
+                    class="px-5 py-3 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 transition duration-150 ease-in-out disabled:opacity-50"
+                    disabled>
+                Add
+            </button>
+        </div>
+
+        <!-- Loading & Error Messages (Simplified for API use) -->
+        <div id="loading" class="text-center text-indigo-500 font-medium mb-4 p-2" style="display: none;">
+            Loading tasks...
+        </div>
+        <div id="errorMessage" class="text-center text-red-600 font-medium mb-4 p-2" style="display: none;">
+            Error connecting to the server.
+        </div>
+
+        <!-- To-Do List Container -->
+        <ul id="taskList" class="space-y-3">
+            <!-- Tasks will be injected here by JavaScript -->
+        </ul>
+    </div>
+    
+    <script>
+        // --- API Configuration ---
+        // This MUST match the URL where your FastAPI backend is running (e.g., in a Docker container)
+        const API_BASE_URL = 'http://localhost:5000/todo';
+
+        // --- DOM Elements ---
+        const taskList = document.getElementById('taskList');
+        const newTaskInput = document.getElementById('newTaskInput');
+        const addTaskButton = document.getElementById('addTaskButton');
+        const loadingMessage = document.getElementById('loading');
+        const errorMessage = document.getElementById('errorMessage');
+
+        // --- Utility Functions ---
+
+        /** Shows the loading state. */
+        const showLoading = (show) => {
+            loadingMessage.style.display = show ? 'block' : 'none';
+            if (show) errorMessage.style.display = 'none';
+        };
+
+        /** Shows an error message. */
+        const showError = (message) => {
+            errorMessage.textContent = message;
+            errorMessage.style.display = 'block';
+            loadingMessage.style.display = 'none';
+        };
+
+        /** Renders the list of tasks to the DOM. */
+        const renderTasks = (tasks) => {
+            taskList.innerHTML = '';
+            if (tasks.length === 0) {
+                taskList.innerHTML = '<li class="text-center text-gray-500 py-4 italic">No tasks yet! Add one above.</li>';
+                return;
+            }
+
+            tasks.forEach(task => {
+                const listItem = document.createElement('li');
+                listItem.className = `flex items-center justify-between p-4 bg-gray-50 rounded-lg shadow-sm transition duration-150 ease-in-out ${task.completed ? 'opacity-60' : ''}`;
+                
+                // Task Content (Toggle)
+                const taskContent = document.createElement('div');
+                taskContent.className = 'flex items-center flex-grow cursor-pointer';
+                taskContent.onclick = () => toggleTask(task.id, !task.completed);
+                
+                const checkbox = document.createElement('input');
+                checkbox.type = 'checkbox';
+                checkbox.checked = task.completed;
+                checkbox.className = 'h-5 w-5 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500 mr-4';
+                
+                const textSpan = document.createElement('span');
+                textSpan.textContent = task.text;
+                textSpan.className = `text-gray-800 flex-grow ${task.completed ? 'line-through text-gray-500' : 'font-medium'}`;
+
+                taskContent.appendChild(checkbox);
+                taskContent.appendChild(textSpan);
+                
+                listItem.appendChild(taskContent);
+                
+                // Delete Button
+                const deleteButton = document.createElement('button');
+                // Using inline SVG for the trash icon
+                deleteButton.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-400 hover:text-red-600 transition duration-150" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                          </svg>`;
+                deleteButton.className = 'ml-4 p-1 hover:bg-gray-200 rounded-full';
+                deleteButton.onclick = (e) => {
+                    e.stopPropagation(); // Prevent toggle from firing
+                    deleteTask(task.id);
+                };
+                
+                listItem.appendChild(deleteButton);
+                taskList.appendChild(listItem);
+            });
+        };
+
+        // --- API Interaction Functions ---
+
+        /** Fetches all tasks from the FastAPI backend (GET). */
+        const fetchTasks = async () => {
+            showLoading(true);
+            try {
+                const response = await fetch(API_BASE_URL, { method: 'GET' });
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                // Tasks are expected to be an array of objects
+                const tasks = await response.json();
+                renderTasks(tasks);
+                showLoading(false);
+            } catch (error) {
+                console.error("Error fetching tasks:", error);
+                showError("Failed to load tasks. Ensure FastAPI server is running on port 5000 and the API path is correct.");
+            }
+        };
+
+        /** Adds a new task to the backend (POST). */
+        const addTask = async () => {
+            const text = newTaskInput.value.trim();
+            if (!text) return;
+            
+            addTaskButton.disabled = true;
+
+            try {
+                const response = await fetch(API_BASE_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // Send only the text, as the backend assigns the ID and default completed state
+                    body: JSON.stringify({ text: text }) 
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+
+                newTaskInput.value = ''; // Clear input
+                await fetchTasks(); // Re-render the list
+            } catch (error) {
+                console.error("Error adding task:", error);
+                showError("Failed to add task.");
+            } finally {
+                addTaskButton.disabled = false;
+            }
+        };
+
+        /** Toggles the 'completed' status of a task (PATCH). */
+        const toggleTask = async (id, completed) => {
+            try {
+                const response = await fetch(`${API_BASE_URL}/${id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ completed: completed })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                await fetchTasks(); // Re-render the list
+            } catch (error) {
+                console.error("Error toggling task:", error);
+                showError("Failed to update task status.");
+            }
+        };
+
+        /** Deletes a task from the backend (DELETE). */
+        const deleteTask = async (id) => {
+            // Note: In production, replace the browser's confirm() with a custom modal.
+            if (!confirm("Are you sure you want to delete this task?")) return;
+            
+            try {
+                const response = await fetch(`${API_BASE_URL}/${id}`, {
+                    method: 'DELETE'
+                });
+
+                // FastAPI's DELETE returns 204 No Content on success
+                if (response.status !== 204) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                await fetchTasks(); // Re-render the list
+            } catch (error) {
+                console.error("Error deleting task:", error);
+                showError("Failed to delete task.");
+            }
+        };
+
+        // --- Event Listeners and Initialization ---
+
+        // Enable/Disable Add button based on input content
+        newTaskInput.addEventListener('input', () => {
+            addTaskButton.disabled = newTaskInput.value.trim() === '';
+        });
+
+        // Add task on button click or Enter key press
+        addTaskButton.addEventListener('click', addTask);
+        newTaskInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter' && !addTaskButton.disabled) {
+                addTask();
+            }
+        });
+
+        // Initialize the app by fetching tasks when the page loads
+        window.onload = fetchTasks;
+    </script>
+</body>
+</html>

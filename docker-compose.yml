@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  # --- FRONTEND SERVICE ---
+  frontend:
+    # Use the build context to find the Dockerfile in the 'frontend' directory
+    build:
+      context: ./frontend
+    
+    # Map host port 80 to the container's port 80 (where Nginx runs)
+    # This allows you to access the app directly at http://localhost
+    ports:
+      - "800:80"
+      
+    # Name this service so it's easy to stop/start/remove
+    container_name: todo-frontend
+    
+    # The frontend needs the backend to be running to fetch/post data
+    depends_on:
+      - backend
+
+  # --- BACKEND SERVICE (FASTAPI) ---
+  backend:
+    # Use the build context to find the Dockerfile in the 'backend' directory
+    build:
+      context: ./backend
+      
+    # Expose the port where the Gunicorn/FastAPI server is running (5000)
+    # This allows the frontend (and you) to access the API.
+    # Note: The frontend accesses this via the internal Docker network name 'backend:5000'.
+    # This external port map is mainly for local testing/debugging.
+    ports:
+      - "5000:5000"
+
+    # Name this service
+    container_name: todo-backend
